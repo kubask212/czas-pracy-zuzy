@@ -138,6 +138,15 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
 .adj-row .x { background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 6px; }
 .adj-cap { display: grid; grid-template-columns: minmax(0, 1.6fr) 56px minmax(0, 1fr) minmax(0, 1fr) 36px; gap: 6px; font-size: 12px; color: var(--muted); }
 .adj-sum { font-size: 15px; }
+.adj-auto { background: var(--go-soft); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.adj-auto .line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-weight: 600; }
+.adj-auto .val { font-family: var(--font-num); font-size: 20px; font-variant-numeric: tabular-nums; color: var(--navy); white-space: nowrap; }
+.adj-auto small { color: var(--muted); font-size: 13px; }
+.adj-badge { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--pause); }
+.adj-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { background: var(--card); border: 1px solid var(--line); color: var(--navy); font-weight: 600; font-size: 14px; border-radius: 999px; padding: 8px 14px; }
+.chip.strong { background: var(--navy); border-color: var(--navy); color: var(--on-navy); }
+.version { font-size: 12px; color: var(--muted); text-align: center; opacity: .8; }
 .adj-sum b { font-variant-numeric: tabular-nums; }
 .hint { color: var(--muted); font-size: 14px; margin: 0 4px; }
 
@@ -204,11 +213,14 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
   <div class="panel export">
     <p class="hint" style="margin:0" id="sendInfo"></p>
     <div class="adj" id="adjBox" hidden>
-      <div class="adj-head">Wyrównania za poprzednie miesiące</div>
-      <p class="hint" style="margin:0" id="adjInfo"></p>
-      <div class="adj-cap" aria-hidden="true"><span>miesiąc</span><span>znak</span><span>godz.</span><span>min</span><span></span></div>
-      <div id="adjRows"></div>
-      <button type="button" class="more" id="adjAdd" style="text-align:left;padding-left:0">+ Dodaj wyrównanie</button>
+      <div class="adj-head">Wyrównanie za poprzedni miesiąc</div>
+      <div id="adjAutoView"></div>
+      <div id="adjManual" class="adj" hidden>
+        <p class="hint" style="margin:0" id="adjInfo"></p>
+        <div class="adj-cap" aria-hidden="true"><span>miesiąc</span><span>znak</span><span>godz.</span><span>min</span><span></span></div>
+        <div id="adjRows"></div>
+      </div>
+      <div class="adj-actions" id="adjActions"></div>
       <div class="adj-sum" id="adjSum"></div>
     </div>
     <button type="button" class="btn excel" id="send">Wyślij rozliczenie</button>
@@ -243,7 +255,16 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
   </div>
 
   <p class="store" id="storeInfo">Dane zapisane w tym telefonie.</p>
+  <p class="version" id="appVersion"></p>
   <p class="store" id="installInfo" hidden>Wskazówka: w Safari stuknij <b>Udostępnij</b> → <b>Do ekranu początkowego</b>. Wtedy aplikacja ma własną ikonkę, a dane są bezpieczne.</p>
+</div>
+
+<div class="sheet-bg" id="confirmBg" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h3 id="confirmTitle"></h3>
+    <p id="confirmText"></p>
+    <div class="adj" id="confirmButtons"></div>
+  </div>
 </div>
 
 <div class="sheet-bg" id="sheetBg" hidden>
@@ -284,6 +305,7 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
   const SEND_FROM_DAY = 8;     // rozliczenie można wysłać od 8-go do końca miesiąca
   const FORECAST_DEFAULT = 420; // 7:00 (8:00–15:00), gdy nie ma jeszcze historii
   const DAYS_ON_LIST = 6;
+  const APP_VERSION = 12;
   // sent: wysłane rozliczenia {"2026-11": {at, forecastFrom, main, corr}} – dokładne kopie plików
   // adj: wyrównania wpisane/poprawione ręcznie {"2026-11": [{ym: "2026-10", min: -670}]}
   let state = { sessions: [], current: null, paused: false, overrides: {}, name: "", sent: {}, adj: {}, updatedAt: 0 };
@@ -633,17 +655,19 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
   }
   // Wyrównanie za miesiąc = faktyczne godziny w dniach, które były w wysłanej prognozie, minus ta prognoza.
   // null, gdy apka nie zna wysłanej prognozy (np. miesiące sprzed używania apki) – wtedy wpisuje się ręcznie.
-  function autoAdj(ym) {
+  function autoAdjDetail(ym) {
     const e = state.sent[ym];
     if (!e || !e.main || !Array.isArray(e.main.rows)) return null;
-    let diff = 0;
+    let fc = 0, act = 0;
     for (const x of e.main.rows) {
       if (!x.f) continue;
       const d = keyToDate(x.d);
-      diff += (actualRow(summarize(d, d, Date.now())[0]).min || 0) - (x.min || 0);
+      fc += x.min || 0;
+      act += actualRow(summarize(d, d, Date.now())[0]).min || 0;
     }
-    return diff;
+    return { diff: act - fc, fc, act };
   }
+  function autoAdj(ym) { const d = autoAdjDetail(ym); return d ? d.diff : null; }
   // Format jak u HR: -3 h, -11h10min, +45min, 144h20min
   function fmtHm(min, signed) {
     const sign = min < 0 ? "-" : signed ? "+" : "";
@@ -651,11 +675,13 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
     return sign + (m === 0 ? `${h} h` : h === 0 ? `${m}min` : `${h}h${m}min`);
   }
   const ADJ_MONTHS_BACK = 6;
-  // Wyrównania do pliku za `ym`: zapisane ręcznie albo domyślnie – za poprzedni miesiąc (policzone, jeśli się da)
+  const prevYm = (ym) => { const m = ymDate(ym); return ymOf(new Date(m.getFullYear(), m.getMonth() - 1, 1)); };
+  // Tryb ręczny tylko wtedy, gdy jest wpisana jakaś liczba; same puste/usunięte wiersze = z powrotem automat.
+  const isManual = (ym) => Array.isArray(state.adj[ym]) && state.adj[ym].some(a => typeof a.min === "number");
+  // Wyrównania do pliku za `ym`: ręczne albo automatyczne za poprzedni miesiąc (przeliczane na bieżąco)
   function currentAdj(ym) {
-    if (state.adj[ym]) return state.adj[ym].map(a => ({ ...a }));
-    const m = ymDate(ym), prev = ymOf(new Date(m.getFullYear(), m.getMonth() - 1, 1));
-    return [{ ym: prev, min: autoAdj(prev), auto: true }];
+    if (isManual(ym)) return state.adj[ym].map(a => ({ ...a }));
+    return [{ ym: prevYm(ym), min: autoAdj(prevYm(ym)), auto: true }];
   }
 
   function fileName(snap) {
@@ -794,30 +820,42 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
   }
   function renderAdj(w) {
     if ($("adjBox").contains(document.activeElement) && document.activeElement.tagName !== "BUTTON") return; // nie przerywaj pisania
-    const list = currentAdj(w.ym);
-    const a0 = list.find(a => a.auto);
-    $("adjInfo").textContent = a0 && a0.min == null
-      ? `Apka nie zna prognozy wysłanej za ${MONTHS[ymDate(a0.ym).getMonth()]} – wpisz wyrównanie (np. podane przez HR) albo usuń wiersz.`
-      : a0 ? `Za ${MONTHS[ymDate(a0.ym).getMonth()]} policzone samo: przepracowane godziny minus wysłana prognoza. Możesz poprawić.`
-      : "Wpisane ręcznie. Minus = w prognozie było więcej niż faktycznie.";
-    $("adjRows").innerHTML = list.map((a, i) => {
-      const v = a.min == null ? null : Math.abs(a.min);
-      return `<div class="adj-row" data-i="${i}">
-        <select aria-label="Miesiąc" data-f="ym">${monthOptions(w.ym, a.ym)}</select>
-        <select aria-label="Znak" data-f="sign"><option value="-"${a.min == null || a.min <= 0 ? " selected" : ""}>−</option><option value="+"${a.min > 0 ? " selected" : ""}>+</option></select>
-        <input aria-label="Godziny" data-f="h" type="number" inputmode="numeric" min="0" max="300" value="${v == null ? "" : Math.floor(v / 60)}" placeholder="0">
-        <input aria-label="Minuty" data-f="m" type="number" inputmode="numeric" min="0" max="59" value="${v == null ? "" : v % 60}" placeholder="0">
-        <button type="button" class="x" data-del="${i}" aria-label="Usuń wyrównanie">×</button>
-      </div>`;
-    }).join("");
+    const manual = isManual(w.ym) || adjEditing;
+    const prev = prevYm(w.ym), pName = MONTHS[ymDate(prev).getMonth()];
+    $("adjAutoView").hidden = manual;
+    $("adjManual").hidden = !manual;
+    if (!manual) {
+      const det = autoAdjDetail(prev);
+      $("adjAutoView").innerHTML = det
+        ? `<div class="adj-auto"><div class="line"><span>Wyrównanie za ${pName}</span><span class="val">${fmtHm(det.diff, true)}</span></div>
+           <small>policzone automatycznie: prognoza ${hm(det.fc)}, faktycznie ${hm(det.act)}</small></div>`
+        : `<div class="adj-auto"><div class="line"><span>Wyrównanie za ${pName}</span><span class="val">?</span></div>
+           <small>Apka nie zna prognozy wysłanej za ${pName}. Jeśli HR podało wyrównanie, stuknij „Zmień ręcznie” i wpisz je.</small></div>`;
+      $("adjActions").innerHTML = `<button type="button" class="chip" data-adj="manual">Zmień ręcznie</button>`;
+    } else {
+      const list = state.adj[w.ym] && state.adj[w.ym].length ? state.adj[w.ym] : [{ ym: prev, min: autoAdj(prev) }];
+      $("adjInfo").innerHTML = `<span class="adj-badge">Wpisane ręcznie</span> · minus = w prognozie było więcej niż faktycznie.`;
+      $("adjRows").innerHTML = list.map((a, i) => {
+        const v = a.min == null ? null : Math.abs(a.min);
+        return `<div class="adj-row" data-i="${i}">
+          <select aria-label="Miesiąc" data-f="ym">${monthOptions(w.ym, a.ym)}</select>
+          <select aria-label="Znak" data-f="sign"><option value="-"${a.min == null || a.min <= 0 ? " selected" : ""}>−</option><option value="+"${a.min > 0 ? " selected" : ""}>+</option></select>
+          <input aria-label="Godziny" data-f="h" type="number" inputmode="numeric" min="0" max="300" value="${v == null ? "" : Math.floor(v / 60)}" placeholder="0">
+          <input aria-label="Minuty" data-f="m" type="number" inputmode="numeric" min="0" max="59" value="${v == null ? "" : v % 60}" placeholder="0">
+          <button type="button" class="x" data-del="${i}" aria-label="Usuń wyrównanie">×</button>
+        </div>`;
+      }).join("");
+      $("adjActions").innerHTML = `<button type="button" class="chip" data-adj="add">+ Dodaj wyrównanie</button>
+        <button type="button" class="chip strong" data-adj="auto">↺ Wróć do automatycznego</button>`;
+    }
     renderAdjSum(w);
   }
   function renderAdjSum(w) {
     const list = currentAdj(w.ym).filter(a => typeof a.min === "number");
-    if (!list.length) { $("adjSum").textContent = "Bez wyrównań – w pliku będzie tylko RAZEM."; return; }
     const total = mainRows(w.ym, w.today).reduce((t, x) => t + (x.min || 0), 0);
+    if (!list.length) { $("adjSum").textContent = `RAZEM ${hm(total)} · bez wyrównania.`; return; }
     const after = total + list.reduce((t, a) => t + a.min, 0);
-    $("adjSum").innerHTML = `RAZEM ${hm(total)} · po wyrównaniach: <b>${fmtHm(after, false)}</b>`;
+    $("adjSum").innerHTML = `RAZEM ${hm(total)} · po wyrównaniu: <b>${fmtHm(after, false)}</b>`;
   }
   function readAdjRows() {
     return [...$("adjRows").querySelectorAll(".adj-row")].map(r => {
@@ -827,6 +865,7 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
       return { ym: r.querySelector('[data-f="ym"]').value, min: empty ? null : (r.querySelector('[data-f="sign"]').value === "-" ? -min : min) };
     });
   }
+  let adjEditing = false; // po „Zmień ręcznie”, zanim cokolwiek zostanie zapisane
   let adjTimer = null;
   function adjChanged() {
     const w = sendWindow(new Date());
@@ -835,26 +874,70 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
     clearTimeout(adjTimer);
     adjTimer = setTimeout(() => { state.updatedAt = Date.now(); saveLocal(); }, 400);
   }
-  function adjAdd() {
-    const w = sendWindow(new Date());
-    const list = readAdjRows();
-    const used = new Set(list.map(a => a.ym));
-    let k = null;
-    for (let i = 1; i <= ADJ_MONTHS_BACK && !k; i++) { const c = ymOf(new Date(ymDate(w.ym).getFullYear(), ymDate(w.ym).getMonth() - i, 1)); if (!used.has(c)) k = c; }
-    list.push({ ym: k || w.prev, min: null });
-    state.adj[w.ym] = list; commit();
+  function adjAction(kind) {
+    const w = sendWindow(new Date()), prev = prevYm(w.ym);
+    if (kind === "manual") {
+      // zaczynamy od wyliczonej liczby – zmienia się tylko to, co trzeba
+      state.adj[w.ym] = [{ ym: prev, min: autoAdj(prev) }];
+      adjEditing = true;
+    } else if (kind === "auto") {
+      delete state.adj[w.ym];
+      adjEditing = false;
+    } else if (kind === "add") {
+      const list = readAdjRows();
+      if (!list.some(a => a.ym === prev)) list.unshift({ ym: prev, min: autoAdj(prev) });
+      else {
+        const used = new Set(list.map(a => a.ym));
+        let k = null;
+        for (let i = 1; i <= ADJ_MONTHS_BACK && !k; i++) { const c = ymOf(new Date(ymDate(w.ym).getFullYear(), ymDate(w.ym).getMonth() - i, 1)); if (!used.has(c)) k = c; }
+        list.push({ ym: k || prev, min: null });
+      }
+      state.adj[w.ym] = list;
+    }
+    commit();
   }
   function adjDel(i) {
     const w = sendWindow(new Date());
     const list = readAdjRows(); list.splice(i, 1);
-    state.adj[w.ym] = list; commit();
+    state.adj[w.ym] = list;
+    if (!list.length) adjEditing = false;
+    commit();
+  }
+
+  // Okienko z pytaniem (zamiast window.confirm – ładniejsze i z kilkoma przyciskami)
+  function ask(title, text, buttons) {
+    return new Promise((resolve) => {
+      $("confirmTitle").textContent = title;
+      $("confirmText").textContent = text;
+      $("confirmButtons").innerHTML = buttons.map((b, i) => `<button type="button" class="btn ${b.cls || "ghost"}" data-i="${i}">${b.label}</button>`).join("");
+      $("confirmBg").hidden = false;
+      const done = (v) => { $("confirmBg").hidden = true; $("confirmButtons").onclick = null; $("confirmBg").onclick = null; resolve(v); };
+      $("confirmButtons").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) done(buttons[Number(b.dataset.i)].value); };
+      $("confirmBg").onclick = (e) => { if (e.target === $("confirmBg")) done(null); };
+    });
   }
 
   async function sendReport() {
     const w = sendWindow(new Date());
     if (!w.open) return;
-    if (!$("adjBox").hidden && $("adjRows").children.length) state.adj[w.ym] = readAdjRows();
-    const adj = currentAdj(w.ym).filter(a => typeof a.min === "number").map(a => ({ ym: a.ym, min: a.min }));
+    if (isManual(w.ym) && !$("adjManual").hidden) state.adj[w.ym] = readAdjRows();
+    let list = currentAdj(w.ym);
+    const prev = prevYm(w.ym), pName = MONTHS[ymDate(prev).getMonth()], autoVal = autoAdj(prev);
+    const hasPrev = list.some(a => a.ym === prev && typeof a.min === "number");
+    const blanks = list.some(a => typeof a.min !== "number");
+    if (!hasPrev || blanks) {
+      const buttons = [];
+      if (!hasPrev && autoVal != null) buttons.push({ label: `Dodaj ${fmtHm(autoVal, true)} i wyślij`, cls: "excel", value: "add" });
+      buttons.push({ label: !hasPrev ? `Wyślij bez wyrównania za ${pName}` : "Wyślij bez pustych wierszy", value: "without" });
+      buttons.push({ label: "Anuluj", value: null });
+      const choice = await ask(!hasPrev ? `Wysłać bez wyrównania za ${pName}?` : "Jest pusty wiersz wyrównania",
+        !hasPrev ? (autoVal != null ? `Automatycznie wychodzi ${fmtHm(autoVal, true)}.` : `Apka nie zna prognozy za ${pName}, więc nie może go policzyć.`)
+          : "Pusty wiersz nie trafi do pliku.", buttons);
+      if (!choice) { note("Nic nie zostało wysłane."); return; }
+      list = list.filter(a => typeof a.min === "number");
+      if (choice === "add") list.unshift({ ym: prev, min: autoVal });
+    }
+    const adj = list.filter(a => typeof a.min === "number").map(a => ({ ym: a.ym, min: a.min }));
     const at = Date.now(), name = state.name.trim();
     const entry = { at, forecastFrom: w.today.getDate(), main: { kind: "main", ym: w.ym, at, name, rows: mainRows(w.ym, w.today), adj } };
     let ok;
@@ -1080,7 +1163,8 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
   $("adjRows").addEventListener("input", adjChanged);
   $("adjRows").addEventListener("change", adjChanged);
   $("adjRows").addEventListener("click", (e) => { const b = e.target.closest("[data-del]"); if (b) adjDel(Number(b.dataset.del)); });
-  $("adjAdd").addEventListener("click", adjAdd);
+  $("adjActions").addEventListener("click", (e) => { const b = e.target.closest("[data-adj]"); if (b) adjAction(b.dataset.adj); });
+  $("appVersion").textContent = `wersja ${APP_VERSION}`;
   $("archiveToggle").addEventListener("click", () => { archiveOpen = !archiveOpen; renderArchive(); });
   $("archive").addEventListener("click", (e) => { const b = e.target.closest("[data-again]"); if (b) sendAgain(b.dataset.again); });
   $("moreDays").addEventListener("click", () => { showAllDays = !showAllDays; renderDays(); });
