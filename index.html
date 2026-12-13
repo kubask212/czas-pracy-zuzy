@@ -697,7 +697,7 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
       r++;
     }
     out.push(row(tot, [S(`A${tot}`, "RAZEM", 16), E(`B${tot}`, 18),
-      `<c r="C${tot}" s="17"><f>SUM(C${top}:C${bottom})</f><v>${total / 1440}</v></c>`], 20));
+      S(`C${tot}`, hm(total), 23)], 20));
     const merges = ["A1:C1"];
     let next = tot + 2;
     const adj = (snap.adj || []).filter(a => typeof a.min === "number");
@@ -726,6 +726,7 @@ h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 0; text-wrap: balance; }
       xf(0,1,4,1), xf(166,1,4,1,"center"), xf(0,1,4,1),                                        // 16–18 RAZEM
       xf(0,4,0,0), xf(0,0,5,1,"center"),                                                       // 19 opis, 20 legenda
       xf(0,0,0,0,"left"), xf(0,1,0,0,"left"),                                                 // 21 wyrównanie, 22 suma po korekcie
+      xf(0,1,4,1,"center"),                                                                     // 23 RAZEM jako tekst (żadna aplikacja go nie „przekręci” przez 24 h)
     ];
     const font = (b, sz, col) => `<font>${b ? "<b/>" : ""}<sz val="${sz}"/>${col ? `<color rgb="${col}"/>` : '<color theme="1"/>'}<name val="Calibri"/><family val="2"/></font>`;
     const fill = (c) => `<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`;
